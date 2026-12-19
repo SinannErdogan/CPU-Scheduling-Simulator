@@ -1,0 +1,151 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPU Scheduling Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:25px;background:#101827;color:#eef4ff;font-family:Arial,sans-serif}
+main{max-width:1000px;margin:auto}
+h1{color:#72b5ff}
+.panel{background:#1b2940;padding:20px;border-radius:12px;margin:18px 0}
+select,input,button{padding:11px;border-radius:7px;border:1px solid #536781;margin:5px}
+button{background:#65aaff;color:#102039;font-weight:bold;cursor:pointer}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+td,th{text-align:center;padding:12px;border-bottom:1px solid #40516a}
+.gantt{display:flex;gap:5px;overflow-x:auto;margin:15px 0}
+.block{background:#2864a0;padding:15px;min-width:75px;text-align:center;border-radius:7px;font-weight:bold}
+.metric{display:inline-block;background:#263a56;padding:15px;margin:5px;border-radius:8px}
+small{color:#b9c9dc}
+</style>
+</head>
+<body>
+<main>
+<h1>CPU Scheduling Simulator</h1>
+<p>İşletim Sistemleri - İşlemci Zamanlama Simülasyonu</p>
+
+<div class="panel">
+<h2>Simülasyon Ayarları</h2>
+<label>Algoritma:</label>
+<select id="algorithm">
+<option value="fcfs">FCFS - İlk Gelen İlk Çalışır</option>
+<option value="sjf">SJF - En Kısa İş Önce</option>
+<option value="rr">Round Robin - Döngüsel</option>
+</select>
+<label>Quantum:</label>
+<input id="quantum" type="number" min="1" value="2">
+<button onclick="run()">Simülasyonu Başlat</button>
+</div>
+
+<div class="panel">
+<h2>İşlem Listesi</h2>
+<table>
+<thead><tr><th>İşlem</th><th>Geliş Zamanı</th><th>Çalışma Süresi</th></tr></thead>
+<tbody id="processes"></tbody>
+</table>
+</div>
+
+<div class="panel">
+<h2>Gantt Şeması</h2>
+<div class="gantt" id="gantt">Simülasyonu başlatın.</div>
+</div>
+
+<div class="panel">
+<h2>Simülasyon Sonuçları</h2>
+<div class="metric">Ortalama Bekleme: <b id="wait">-</b></div>
+<div class="metric">Ortalama Dönüş: <b id="turn">-</b></div>
+<div class="metric">İşlem Sayısı: <b id="count">-</b></div>
+<table>
+<thead><tr><th>İşlem</th><th>Bitiş</th><th>Bekleme</th><th>Dönüş</th></tr></thead>
+<tbody id="results"></tbody>
+</table>
+</div>
+</main>
+
+<script>
+const original=[
+{id:"P1",arrival:0,burst:5},
+{id:"P2",arrival:1,burst:3},
+{id:"P3",arrival:2,burst:8},
+{id:"P4",arrival:3,burst:6}
+];
+
+function showProcesses(){
+document.getElementById("processes").innerHTML=original.map(p=>
+`<tr><td>${p.id}</td><td>${p.arrival}</td><td>${p.burst}</td></tr>`
+).join("");
+}
+
+function fcfs(ps){
+let t=0,segments=[],finish={};
+[...ps].sort((a,b)=>a.arrival-b.arrival).forEach(p=>{
+if(t<p.arrival){segments.push({id:"Boş",start:t,end:p.arrival});t=p.arrival}
+let start=t;t+=p.burst;
+segments.push({id:p.id,start,end:t});finish[p.id]=t;
+});
+return {segments,finish};
+}
+
+function sjf(ps){
+let t=0,left=ps.map(p=>({...p})),segments=[],finish={};
+while(left.length){
+let ready=left.filter(p=>p.arrival<=t)
+.sort((a,b)=>a.burst-b.burst||a.arrival-b.arrival);
+if(!ready.length){
+let next=Math.min(...left.map(p=>p.arrival));
+segments.push({id:"Boş",start:t,end:next});t=next;continue;
+}
+let p=ready[0],start=t;t+=p.burst;
+segments.push({id:p.id,start,end:t});finish[p.id]=t;
+left=left.filter(x=>x.id!==p.id);
+}
+return {segments,finish};
+}
+
+function rr(ps,q){
+let sorted=[...ps].sort((a,b)=>a.arrival-b.arrival);
+let remaining=Object.fromEntries(ps.map(p=>[p.id,p.burst]));
+let finish={},segments=[],queue=[],i=0,t=0;
+while(Object.keys(finish).length<ps.length){
+while(i<sorted.length&&sorted[i].arrival<=t)queue.push(sorted[i++]);
+if(!queue.length){
+let next=sorted[i].arrival;
+segments.push({id:"Boş",start:t,end:next});t=next;continue;
+}
+let p=queue.shift(),run=Math.min(q,remaining[p.id]),start=t;
+t+=run;remaining[p.id]-=run;
+segments.push({id:p.id,start,end:t});
+while(i<sorted.length&&sorted[i].arrival<=t)queue.push(sorted[i++]);
+if(remaining[p.id]>0)queue.push(p);
+else finish[p.id]=t;
+}
+return {segments,finish};
+}
+
+function run(){
+let alg=document.getElementById("algorithm").value;
+let q=Math.max(1,Number(document.getElementById("quantum").value)||1);
+let output=alg==="fcfs"?fcfs(original):alg==="sjf"?sjf(original):rr(original,q);
+let rows=original.map(p=>{
+let completion=output.finish[p.id];
+let turn=completion-p.arrival;
+return {...p,completion,turn,wait:turn-p.burst};
+});
+let avgWait=rows.reduce((s,p)=>s+p.wait,0)/rows.length;
+let avgTurn=rows.reduce((s,p)=>s+p.turn,0)/rows.length;
+document.getElementById("wait").textContent=avgWait.toFixed(2);
+document.getElementById("turn").textContent=avgTurn.toFixed(2);
+document.getElementById("count").textContent=rows.length;
+document.getElementById("results").innerHTML=rows.map(p=>
+`<tr><td>${p.id}</td><td>${p.completion}</td><td>${p.wait}</td><td>${p.turn}</td></tr>`
+).join("");
+document.getElementById("gantt").innerHTML=output.segments.map(s=>
+`<div class="block">${s.id}<br><small>${s.start} - ${s.end}</small></div>`
+).join("");
+}
+showProcesses();
+</script>
+</body>
+</html>
